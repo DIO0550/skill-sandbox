@@ -13,6 +13,12 @@ Claude Code のスキル（Agent Skills）を、ホスト環境から隔離さ�
 - Docker まわりのファイル（Dockerfile、compose、proxy、firewall）は [`.devcontainer`](.devcontainer) にまとめています
 - VS Code の Dev Containers でも開けます。中身は同じ構成で、通信制限もそのまま効きます（[詳しく](#vs-codedev-containersで開く)）
 
+## Mac・Windows で未検証のスキルを試す場合
+
+[使い捨ての隔離モード](ISOLATION.md) を推奨します。Docker Desktop の Linux コンテナで動き、開発用 Compose とは別に起動します。ホストのフォルダをマウントせず、Claude Code と Codex のサブスク認証をセッションごとに行います。保存しておきたい変更は終了前に内容を確認してください。
+
+以下はフォルダの共有やログイン状態の保存が必要なときの **開発モード** です。信頼できる入力だけを置いてください。
+
 ## 必要なもの
 
 - Docker Engine 25.0.5 以降と Docker Compose v2.17 以降（`docker version` / `docker compose version` で確認）

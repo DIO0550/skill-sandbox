@@ -1,0 +1,43 @@
+name: isolated
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python -I -m unittest discover -s scripts/isolated -v
+
+  isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check Linux containers without login or API keys
+        run: |
+          docker version
+          mkdir -p "$RUNNER_TEMP/decoy"
+          python3 -m http.server 31678 --directory "$RUNNER_TEMP/decoy" --bind 0.0.0.0 &
+          sleep 1
+          curl -fsS http://127.0.0.1:31678/ >/dev/null
+          python3 -I -m unittest discover -s scripts/isolated
+          python3 scripts/isolated/run.py --check --project --skills
+          python3 scripts/isolated/run.py claude --check
+          python3 scripts/isolated/run.py codex --check
+          test -z "$(docker ps -aq --filter label=skill-sandbox.isolated=true)"
+          test -z "$(docker network ls -q --filter name=skill-once-)"

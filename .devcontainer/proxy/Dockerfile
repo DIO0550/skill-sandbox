@@ -16,3 +16,6 @@ RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/reload
 USER proxy
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
+# 隔離モードではホストから設定をマウントしない
+COPY isolated.conf claude.txt codex.txt /opt/isolated/
