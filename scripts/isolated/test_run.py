@@ -1,3 +1,4 @@
+from argparse import Namespace
 import io
 import os
 from pathlib import Path
@@ -59,6 +60,31 @@ class SnapshotTest(unittest.TestCase):
 
 
 class IsolationTest(unittest.TestCase):
+    @patch("run.cleanup")
+    @patch("run.check_engine")
+    @patch("run.build", return_value="image")
+    @patch("run.start_proxy", return_value=("private", "http://172.20.0.2:3128"))
+    @patch("run.start", return_value={"HostConfig": {"Runtime": "runsc"},
+                                    "NetworkSettings": {"Networks": {"private": {}}}})
+    @patch("run.subprocess.call", return_value=0)
+    @patch("run.subprocess.run")
+    @patch("run.docker")
+    def test_login_before_import(self, command, interactive, shell, *_):
+        calls = []
+        command.side_effect = lambda *args, **kw: calls.append(args[3]) or "ok"
+        interactive.side_effect = lambda argv, **kw: calls.append(argv[4:])
+        for client, login in (("codex", ["codex", "login", "--device-auth"]),
+                              ("claude", ["claude", "auth", "login"])):
+            calls.clear()
+            args = Namespace(client=client, project=False, skills=False, check=False, gvisor=True)
+            self.assertEqual(run.launch(args), 0)
+            self.assertEqual(calls, ["node", login, "sh"])
+            calls.clear()
+            args.check = True
+            self.assertEqual(run.launch(args), 0)
+            self.assertEqual(calls, ["node", "sh"])
+        self.assertEqual(shell.call_count, 2)
+
     def test_flags(self):
         flags = run.HARDEN + run.worker_flags("none", "", True)
         for arg in ["--runtime=runsc", "--security-opt=no-new-privileges", "--cap-drop=ALL",

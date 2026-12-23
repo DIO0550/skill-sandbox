@@ -57,7 +57,10 @@ def start(stack, name, flags, image, *cmd):
     config = json.loads(docker("inspect", name))[0]
     host = config["HostConfig"]
     if (not config["State"]["Running"] or host["Privileged"] or not host["ReadonlyRootfs"]
-            or host["CapAdd"] or host["PortBindings"] or host["Binds"]
+            or "ALL" not in (host.get("CapDrop") or [])
+            or not any(o in ("no-new-privileges", "no-new-privileges=true", "no-new-privileges:true")
+                       for o in host.get("SecurityOpt") or [])
+            or host.get("CapAdd") or host.get("PortBindings") or host.get("Binds")
             or any(m["Type"] != "tmpfs" for m in config["Mounts"])):
         raise RuntimeError("コンテナの隔離設定を確認できません")
     return config
@@ -117,10 +120,12 @@ def launch(args):
         if args.client != "offline":
             net, url = start_proxy(stack, name, args.client, build("proxy"))
         config = start(stack, name, worker_flags(net, url, args.gvisor), image, "sleep", "7200")
+        if not args.gvisor:
+            print(f"Docker runtime: {config['HostConfig']['Runtime']}", flush=True)
         if args.gvisor and config["HostConfig"]["Runtime"] != "runsc":
             raise RuntimeError("runsc の起動を確認できません")
         nets = config["NetworkSettings"]["Networks"]
-        if set(nets) != {net} or nets[net]["Gateway"]:
+        if set(nets) != {net} or nets[net].get("Gateway") or nets[net].get("IPv6Gateway"):
             raise RuntimeError("外部経路の可能性があるため中止します")
         print(docker("exec", "-i", name, "node", "-", args.client, data=(HERE / "verify.cjs").read_bytes()))
         if not args.check and args.client != "offline":

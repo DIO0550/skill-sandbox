@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
+const tls = require('node:tls');
 const { execFileSync } = require('node:child_process');
 
 function reachable(host, port) {
@@ -17,7 +18,7 @@ function reachable(host, port) {
   });
 }
 
-function denied(proxy, host) {
+function denied(proxy, host, sni = host) {
   return new Promise((resolve, reject) => {
     const request = http.request({
       hostname: proxy.hostname, port: proxy.port, method: 'CONNECT', path: host + ':443',
@@ -26,8 +27,23 @@ function denied(proxy, host) {
     request.on('timeout', () => request.destroy(Error('proxy timeout')));
     request.on('error', reject);
     request.on('connect', (reply, socket) => {
-      socket.destroy();
-      resolve(reply.statusCode === 403);
+      if (reply.statusCode !== 200) {
+        socket.destroy();
+        resolve(reply.statusCode === 403);
+        return;
+      }
+      // ssl-bump can acknowledge CONNECT before it has inspected the ClientHello.
+      // Send no HTTP data or credentials. A successful tunnel must fail this test.
+      const probe = tls.connect({ socket, servername: net.isIP(sni) ? undefined : sni });
+      probe.setTimeout(5000, () => probe.destroy(Error('TLS probe timeout')));
+      probe.once('secureConnect', () => { probe.destroy(); resolve(false); });
+      probe.once('error', err => {
+        if (['ECONNRESET', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE'].includes(err.code)) {
+          resolve(true);
+          return;
+        }
+        reject(err);
+      });
     });
     request.end();
   });
@@ -63,6 +79,7 @@ async function verify(client) {
     assert(await denied(proxy, host), host);
   }
   const allowed = claude ? 'api.anthropic.com' : 'chatgpt.com';
+  assert(await denied(proxy, allowed, 'example.com'), 'unexpected SNI allowed');
   execFileSync('curl', ['-q', '--proxy', proxy.href, '--max-time', '15', '-sS', '-o', '/dev/null',
     'https://' + allowed + '/'], { timeout: 18000 });
   execFileSync(client, ['--version'], { timeout: 30000 });
