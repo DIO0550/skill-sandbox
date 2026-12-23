@@ -88,9 +88,10 @@ def start_proxy(stack, name, client, image):
     docker("network", "connect", private, proxy)
     nets = json.loads(docker("inspect", proxy))[0]["NetworkSettings"]["Networks"]
     address = ipaddress.IPv4Address(nets[private]["IPAddress"])
+    gateway = ipaddress.IPv4Address(nets[outside]["Gateway"])
     for _ in range(30):
         if docker("exec", proxy, "sh", "-c", "test -s /tmp/squid.pid && echo ready || true"):
-            return private, f"http://{address}:3128"
+            return private, f"http://{address}:3128", str(gateway)
         time.sleep(1)
     raise RuntimeError("プロキシが起動しませんでした")
 
@@ -109,6 +110,9 @@ def worker_flags(net, url, gvisor):
 
 
 def launch(args):
+    # Redirected Windows streams may default to a code page without Japanese.
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     check_engine(args.gvisor)
     folders = [name for name in ("project", "skills") if getattr(args, name)]
     files = snapshot(ROOT / "workspace", folders)
@@ -116,22 +120,21 @@ def launch(args):
     print(f"隔離セッション {name} （最長 2 時間）", flush=True)
     image = build("sandbox")
     with contextlib.ExitStack() as stack:
-        net, url = "none", ""
+        net, url, gateway = "none", "", ""
         if args.client != "offline":
-            net, url = start_proxy(stack, name, args.client, build("proxy"))
+            net, url, gateway = start_proxy(stack, name, args.client, build("proxy"))
         config = start(stack, name, worker_flags(net, url, args.gvisor), image, "sleep", "7200")
-        if not args.gvisor:
-            print(f"Docker runtime: {config['HostConfig']['Runtime']}", flush=True)
+        print(f"Docker runtime: {config['HostConfig']['Runtime']}", flush=True)
         if args.gvisor and config["HostConfig"]["Runtime"] != "runsc":
             raise RuntimeError("runsc の起動を確認できません")
         nets = config["NetworkSettings"]["Networks"]
         if set(nets) != {net} or nets[net].get("Gateway") or nets[net].get("IPv6Gateway"):
             raise RuntimeError("外部経路の可能性があるため中止します")
-        print(docker("exec", "-i", name, "node", "-", args.client, data=(HERE / "verify.cjs").read_bytes()))
+        print(docker("exec", "-i", name, "node", "-", args.client, gateway, data=(HERE / "verify.cjs").read_bytes()))
         if not args.check and args.client != "offline":
             login = ["claude", "auth", "login"] if args.client == "claude" else ["codex", "login", "--device-auth"]
             subprocess.run(["docker", "exec", "-it", name, *login], check=True)
-        docker("exec", "-i", name, "sh", "-eu", "-c", (HERE / "import.sh").read_text(), data=files)
+        docker("exec", "-i", name, "sh", "-eu", "-c", (HERE / "import.sh").read_text(encoding="utf-8"), data=files)
         if args.check:
             return 0
         if args.client != "offline":

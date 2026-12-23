@@ -63,7 +63,7 @@ class IsolationTest(unittest.TestCase):
     @patch("run.cleanup")
     @patch("run.check_engine")
     @patch("run.build", return_value="image")
-    @patch("run.start_proxy", return_value=("private", "http://172.20.0.2:3128"))
+    @patch("run.start_proxy", return_value=("private", "http://172.20.0.2:3128", "172.21.0.1"))
     @patch("run.start", return_value={"HostConfig": {"Runtime": "runsc"},
                                     "NetworkSettings": {"Networks": {"private": {}}}})
     @patch("run.subprocess.call", return_value=0)

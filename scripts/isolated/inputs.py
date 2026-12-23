@@ -1,5 +1,6 @@
 """Build a bounded, regular-file-only snapshot before starting Docker."""
 import io
+import os
 from pathlib import Path
 import stat
 import tarfile
@@ -43,6 +44,9 @@ def snapshot(root: Path, folders):
         entry.size = info.st_size
         entry.mode = 0o700 if info.st_mode & 0o111 else 0o600
         with path.open("rb") as source:
+            opened = os.fstat(source.fileno())
+            if not os.path.samestat(info, opened) or opened.st_nlink != 1:
+                raise ValueError(f"取り込み中にファイルが変わりました {path!r}")
             archive.addfile(entry, source)
 
     if root.is_symlink() or getattr(root.lstat(), "st_file_attributes", 0) & 0x400:

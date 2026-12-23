@@ -49,7 +49,7 @@ function denied(proxy, host, sni = host) {
   });
 }
 
-async function verify(client) {
+async function verify(client, gateway) {
   assert.equal(process.getuid(), 1000);
   assert.equal(process.getgid(), 1000);
   assert.match(fs.readFileSync('/proc/self/status', 'utf8'), /^CapEff:\s*0+$/m);
@@ -71,7 +71,11 @@ async function verify(client) {
   const proxy = new URL(process.env.HTTPS_PROXY);
   const resolver = new dns.promises.Resolver({ timeout: 1500, tries: 1 });
   await assert.rejects(resolver.resolve4('example.com'));
-  for (const [host, port] of [['1.1.1.1', 443], ['169.254.169.254', 80], ['host.docker.internal', 31678]]) {
+  // Docker Engine on Linux may not resolve host.docker.internal. Also probe
+  // the actual host address on the egress bridge (CI listens on all interfaces).
+  assert(net.isIPv4(gateway));
+  for (const [host, port] of [['1.1.1.1', 443], ['169.254.169.254', 80],
+                              ['host.docker.internal', 31678], [gateway, 31678]]) {
     assert.equal(await reachable(host, port), false, host);
   }
   const claude = client === 'claude';
@@ -83,9 +87,12 @@ async function verify(client) {
   execFileSync('curl', ['-q', '--proxy', proxy.href, '--max-time', '15', '-sS', '-o', '/dev/null',
     'https://' + allowed + '/'], { timeout: 18000 });
   execFileSync(client, ['--version'], { timeout: 30000 });
+  const args = claude ? ['auth', 'login', '--help'] : ['login', '--help'];
+  const help = execFileSync(client, args, { timeout: 30000, encoding: 'utf8' });
+  if (!claude) assert.match(help, /--device-auth/);
 }
 
-verify(process.argv[2]).then(() => console.log('Isolation checks passed')).catch(error => {
+verify(process.argv[2], process.argv[3]).then(() => console.log('Isolation checks passed')).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
