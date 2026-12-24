@@ -4,6 +4,17 @@ set -euo pipefail
 CONF=/etc/squid/sandbox/squid.conf
 CERT=/tmp/squid-bump.pem
 
+# 開発用の広い許可リストは参照しない。CONNECT 443 以外を拒否し、
+# 宛先名を照合してから DNS を引く。拒否した URL もログに残さない。
+if [[ -n "${ISOLATED_CLIENT:-}" ]]; then
+  case "$ISOLATED_CLIENT" in
+    claude|codex) ;;
+    *) exit 1 ;;
+  esac
+  CONF=/opt/isolated/isolated.conf
+  cp "/opt/isolated/${ISOLATED_CLIENT}.txt" /tmp/provider.txt
+fi
+
 # SNI を検査する設定（ssl-bump）には、ポート定義に証明書の指定が必須。
 # 許可した通信は復号せずそのまま中継するので、起動のたびに作る使い捨ての自己署名証明書で足りる。
 # この証明書がクライアントに見えるのは、許可していないドメインへの接続を拒否するときだけ

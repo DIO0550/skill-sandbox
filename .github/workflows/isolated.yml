@@ -1,0 +1,59 @@
+name: isolated
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -I -m unittest discover -s scripts/isolated -v
+        if: runner.os != 'Windows'
+      - run: python -I -m unittest discover -s scripts/isolated -v
+        if: runner.os == 'Windows'
+
+  isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check Linux containers without login or API keys
+        run: |
+          docker version
+          mkdir -p "$RUNNER_TEMP/decoy"
+          python3 -m http.server 31678 --directory "$RUNNER_TEMP/decoy" --bind 0.0.0.0 &
+          sleep 1
+          curl -fsS http://127.0.0.1:31678/ >/dev/null
+          python3 -I -m unittest discover -s scripts/isolated
+          python3 scripts/isolated/run.py --check --project --skills
+          python3 scripts/isolated/run.py claude --check
+          python3 scripts/isolated/run.py codex --check
+          test -z "$(docker ps -aq --filter label=skill-sandbox.isolated=true)"
+          test -z "$(docker network ls -q --filter name=skill-once-)"
+
+      - name: Verify the same restrictions with gVisor on the ephemeral runner
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/gvisor.tar.bz2" \
+            https://github.com/gvisor/gvisor/releases/download/release-20261223.0/gvisor-x86_64.tar.bz2
+          echo "680cc1675ebc7a8d5b745764deab0a3fb57b4dc24ab879a32adc42289bf7ad08  $RUNNER_TEMP/gvisor.tar.bz2" | sha256sum --check
+          sudo tar -xjf "$RUNNER_TEMP/gvisor.tar.bz2" -C /usr/local/bin
+          sudo /usr/local/bin/runsc install
+          sudo systemctl reload docker
+          python3 scripts/isolated/run.py --check --gvisor --skills
+          python3 scripts/isolated/run.py claude --check --gvisor
+          python3 scripts/isolated/run.py codex --check --gvisor

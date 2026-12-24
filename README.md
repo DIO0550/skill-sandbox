@@ -2,6 +2,20 @@
 
 Claude Code のスキル（Agent Skills）を、ホスト環境から隔離された Docker コンテナの中で開発・テストするためのサンドボックスです。
 
+## 起動方法を選ぶ
+
+| 目的 | 手順 | 作業内容とログイン情報 |
+|---|---|---|
+| 手元の Docker Desktop で試す | [gVisor を使わない](ISOLATION.md#gvisor-を使わない) | 終了時に破棄 |
+| 専用 Linux VM で AI の隔離を強化する | [gVisor を使う](ISOLATION.md#gvisor-を使う) | 終了時に破棄 |
+| VS Code で継続して開発する | [開発用 Compose](#クイックスタート) | ホストの共有フォルダと設定ボリュームに保存 |
+
+上の 2 つは Mac・Windows 向けの使い捨て環境です。どちらもホストの作業フォルダを直接マウントせず、Claude Code・Codex のサブスク認証をセッションごとに行えます。ログインせずにスキルだけを調べる場合は `offline` を選べます。
+
+## 開発用 Compose の構成
+
+以下はホストとファイルを共有する開発モードです。信頼できる入力だけを置いてください。
+
 - 非 root ユーザー（`claude`）で動作し、Linux capabilities はすべて削除、`no-new-privileges` を有効化
 - ホストから見えるのは `./workspace/skills` と `./workspace/project` の 2 フォルダだけ
 - ログイン状態や設定は名前付きボリュームに保存され、ホストの `~/.claude` には触れません
